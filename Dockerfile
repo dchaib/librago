@@ -35,11 +35,11 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
 
 COPY --from=build /app/ ./
 
-RUN chmod 755 /app/.playwright/node/linux-x64/node \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl libatomic1 \
+    && chmod 755 /app/.playwright/node/linux-x64/node \
     && /app/.playwright/node/linux-x64/node /app/.playwright/package/cli.js install --with-deps --no-shell chromium \
     && command -v Xvfb \
-    && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN install -d -o app -g app -m 0750 /data

@@ -38,33 +38,30 @@ The `Available` filter follows the network's last known status, including when n
 
 ### Suspended reservations
 
-Keep suspended reservations visible in their own filter group, after unavailable reservations and before unknown statuses. Display the network's wording and the suspension start and end dates when supplied.
+Keep suspended reservations visible in their own filter group, after unavailable reservations and before unknown statuses. Display the network's wording when supplied.
 
 Follow the network's current status when a suspension ends. Librago does not promise a particular queue position after suspension or determine resumption from the dates alone.
 
 ## Information shown
 
-Each reservation identifies the item, borrower, library network, pickup library, and status when available. Also show:
+Follow the [loans information hierarchy](loans.md#information-hierarchy). Give the title and the pickup deadline or status the most emphasis. Show the cover, network, and borrower. Show the author when supplied. Show the pickup library whenever supplied, regardless of the reservation status. It identifies where the item can be collected once it is ready.
 
-- reservation date, supplied by the network or estimated;
-- date made available for pickup, supplied by the network or estimated;
-- pickup deadline, when supplied by the network;
-- queue position, when supplied, including for available reservations.
+Omit queue position, reservation date, availability date, and suspension dates from the list. Keep these fields in the underlying reservation data and continue to use reservation dates for sorting. An item details view or disclosure is outside the scope of this version.
 
 Missing optional details must not hide an otherwise usable reservation.
 
-Author, material type, volume, and cover image are secondary information. Show the author when supplied. Omit material type from the current list to keep the cards light and consistent with loans; refine volume and cover-image presentation later.
+Use the same cover size, placement, and fallback as the loans list. Omit material type from the list and defer volume presentation.
 
 ### Pickup deadline
 
-The pickup deadline is the primary date for an available reservation. Use two lines, consistent with the loans list: a short relative delay, followed by the action and absolute deadline, `Retrait au plus tard le 30 septembre 2026`.
+The pickup deadline is the primary date for an available reservation. Follow the [loans deadline presentation](loans.md#deadline-representation). Show the short relative delay on the first line and the compact absolute date on the second line, for example `30 sept. 2026`. Provide the full phrase `Retrait au plus tard le 30 septembre 2026` to assistive technologies.
 
 - `Aujourd’hui`;
 - `Demain`;
 - `Dans 2 jours`;
 - `Expirée depuis 2 jours` when the last pickup day has passed.
 
-The relative delay describes the deadline, not when the item becomes available: it can already be collected. The second line explicitly states the last pickup day, which is inclusive; expiration starts on the following calendar day.
+The relative delay describes the time remaining to collect an available item. The last pickup day is inclusive. Expiration starts on the following calendar day. When a network supplies a pickup deadline for a non-available reservation, keep the status as the primary text and show the compact date as secondary text without a countdown or urgency treatment.
 
 Use the shared calendar-day calculation and urgency thresholds in [loans](loans.md#deadline-severity). For available reservations, the corresponding pickup deadline categories are `Expired` for a passed deadline, then `Very Close`, `Close`, `Watch`, and `Normal`. An available reservation without a supplied pickup deadline has unknown pickup urgency and is not included in any dated severity category. Never infer a deadline from the reservation or availability date.
 
@@ -76,7 +73,7 @@ The expiry indication does not override the network's last status or remove a re
 
 When the network does not supply a reservation date, use the date Librago first sees the reservation as an estimate. When the network does not supply an availability date, use the date Librago first sees it as available. No availability date is estimated before the reservation has been seen as available.
 
-Mark estimates with an asterisk and an accessible explanation that they come from Librago's first observation. They can be later than the actual event, particularly on first use or after an extended synchronization failure.
+If an estimate is displayed, mark it with an asterisk and an accessible explanation that it comes from Librago's first observation. Estimates can be later than the actual event, particularly on first use or after an extended synchronization failure.
 
 If a reservation is already available when first seen, both estimates are that day's date. These estimates remain unchanged across later refreshes and application restarts. Prefer a network-supplied date if one becomes available.
 
@@ -92,6 +89,12 @@ Sort by:
 4. a stable title and borrower order for otherwise equal entries.
 
 The same sort applies to filtered results.
+
+## Responsive presentation
+
+Follow the [loans responsive presentation](loans.md#responsive-presentation). On mobile, use a compact list with the cover on the left. Group the title, optional author, network, borrower, and pickup library. Keep the pickup deadline or status right-aligned.
+
+On desktop, use a semantic table with columns for the document, network, borrower, and pickup status or deadline. Show the pickup library under the network and right-align the status or deadline. Allow long titles to wrap in both layouts.
 
 ## Filters
 
@@ -142,9 +145,9 @@ A dedicated synchronization history/status page and manual refresh are outside t
 
 ## Navigation and initial filters
 
-Provide a separate reservations page, reachable through application navigation and from the loans interface, and usable on a phone. Refine its visual hierarchy during UI implementation.
+Provide a separate reservations page, reachable through application navigation and from the loans interface.
 
-The page can be opened with explicit initial filters. These replace any previously used list filters; unspecified dimensions have no restriction. Opening the page without explicit filters shows the full family-wide list. There is no filter persistence between pages.
+Applied filters are represented in the page URL. Opening a URL with explicit filters replaces any previously used list filters. Unspecified dimensions have no restriction. Opening the page without explicit filters shows the full family-wide list. There is no implicit filter persistence between pages.
 
 Explicit initial filters behave like filters selected on the page: they remain visible, can be adjusted or cleared, and preserve the default sort and data-confidence indications. Multiple initial pickup deadline categories appear as selected categories in the same `Échéance` filter.
 
@@ -177,13 +180,13 @@ The reservations list is functionally complete when:
 - opening with explicit filters selects the requested subset, replaces previous filters, and leaves unspecified dimensions unrestricted;
 - active filters are visible and can be adjusted or cleared;
 - the `Available` filter includes reservations without a deadline and those with a passed deadline, without assuming expired items are still collectible;
-- pickup information, dates, and queue position are displayed when available;
-- missing reservation and availability dates use clearly marked estimates;
+- the list shows the document, borrower, network, and the status or pickup deadline. The pickup library is visible whenever supplied, regardless of status;
+- the list omits queue position, reservation date, availability date, and suspension dates. The underlying data retains these fields, including estimates for missing reservation and availability dates;
 - supplied and estimated reservation dates sort together chronologically;
-- pickup deadlines are explicit, include their last calendar day, and show urgency independently of color;
+- pickup deadlines use a short relative label and compact absolute date, with the full pickup wording available to assistive technologies. Urgency is perceptible independently of color;
 - pickup deadline filter wording distinguishes close, very-close, and passed deadlines without implying delayed availability;
 - expired pickup deadlines remain distinguishable from `Very Close` deadlines, and both require urgent attention rather than critical attention without prescribing a visual treatment;
-- suspended reservations remain visible with their status and available suspension dates;
+- suspended reservations remain visible with their status;
 - completed and canceled reservations disappear after a successful refresh;
 - failed or incomplete refreshes preserve the last known state and visibly affect confidence;
 - successful updates remain usable when other updates fail, with reservation confidence independent of loan confidence;

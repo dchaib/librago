@@ -142,7 +142,7 @@ public sealed class LoansApiTests : IAsyncLifetime
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
             await using var command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE loan_account_coverage; PRAGMA user_version = 5;";
+            command.CommandText = "DROP TABLE loan_account_coverage; DROP TABLE reservation_account_coverage; PRAGMA user_version = 5;";
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
         await database.InitializeAsync(TestContext.Current.CancellationToken);

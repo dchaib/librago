@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react"
-import { fetchLoans, type LoansResponse } from "./loans-api"
 
-export function useLoans() {
-  const [data, setData] = useState<LoansResponse>()
+export function useCollection<T>(
+  fetchCollection: (signal: AbortSignal) => Promise<T>
+) {
+  const [data, setData] = useState<T>()
   const [error, setError] = useState(false)
   const [now, setNow] = useState(Date.now)
   const [isLoading, setIsLoading] = useState(false)
@@ -26,7 +27,7 @@ export function useLoans() {
       const request = controller
       const timeout = setTimeout(() => request.abort(), 15_000)
       try {
-        const response = await fetchLoans(controller.signal)
+        const response = await fetchCollection(controller.signal)
         if (!disposed) {
           setData(response)
           setError(false)
@@ -54,6 +55,6 @@ export function useLoans() {
       window.removeEventListener("focus", visible)
       document.removeEventListener("visibilitychange", visible)
     }
-  }, [])
+  }, [fetchCollection])
   return { data, error, now, isLoading, retry: () => retryRef.current() }
 }

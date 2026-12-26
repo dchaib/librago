@@ -8,7 +8,7 @@ namespace Librago.Persistence;
 
 public sealed partial class LibragoDatabase
 {
-    private const int CurrentSchemaVersion = 6;
+    private const int CurrentSchemaVersion = 7;
     private readonly string _connectionString;
     private readonly TimeZoneInfo _timeZone;
 
@@ -75,6 +75,10 @@ public sealed partial class LibragoDatabase
         if (version < 6)
         {
             await ApplyVersionSixAsync(connection, cancellationToken);
+        }
+        if (version < 7)
+        {
+            await ApplyVersionSevenAsync(connection, cancellationToken);
         }
     }
 

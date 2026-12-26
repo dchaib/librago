@@ -9,7 +9,7 @@ public sealed partial class LibragoDatabase
 {
     public async Task ReplaceAccountReservationsAsync(
         LibraryAccountOptions account, LibraryNetworkDescriptor network,
-        IReadOnlyList<ReservationSnapshot> reservations, DateOnly observedOn,
+        IReadOnlyList<ReservationSnapshot> reservations, DateTimeOffset attemptedAt,
         CancellationToken cancellationToken)
     {
         if (reservations.Any(r => string.IsNullOrWhiteSpace(r.ExternalId) ||
@@ -21,6 +21,7 @@ public sealed partial class LibragoDatabase
         }
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        var observedOn = ObservationDate(attemptedAt);
         var previous = new Dictionary<string, (DateOnly Observed, DateOnly? Available)>(StringComparer.Ordinal);
         await using (var read = connection.CreateCommand())
         {
@@ -35,8 +36,12 @@ public sealed partial class LibragoDatabase
         await using (var delete = connection.CreateCommand())
         {
             delete.Transaction = transaction;
-            delete.CommandText = "DELETE FROM reservations WHERE account_id = $account;";
+            delete.CommandText = """
+                DELETE FROM reservations WHERE account_id = $account;
+                DELETE FROM reservation_account_coverage WHERE account_id = $account AND network_key <> $network;
+                """;
             delete.Parameters.AddWithValue("$account", account.AccountId);
+            delete.Parameters.AddWithValue("$network", network.Key);
             await delete.ExecuteNonQueryAsync(cancellationToken);
         }
         foreach (var item in reservations)
@@ -47,14 +52,34 @@ public sealed partial class LibragoDatabase
                 new Reservation(account.AccountId, network.Key, network.DisplayName, item, first, available),
                 cancellationToken);
         }
+        await using (var coverage = connection.CreateCommand())
+        {
+            coverage.Transaction = transaction;
+            coverage.CommandText = """
+                INSERT INTO reservation_account_coverage (network_key, account_id, last_success_at)
+                VALUES ($network, $account, $at)
+                ON CONFLICT(network_key, account_id) DO UPDATE SET last_success_at = excluded.last_success_at;
+                """;
+            coverage.Parameters.AddWithValue("$network", network.Key);
+            coverage.Parameters.AddWithValue("$account", account.AccountId);
+            coverage.Parameters.AddWithValue("$at", FormatTimestamp(attemptedAt));
+            await coverage.ExecuteNonQueryAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Reservation>> GetReservationsAsync(CancellationToken cancellationToken)
     {
-        var reservations = new List<Reservation>();
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        return await ReadReservationsAsync(connection, null, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<Reservation>> ReadReservationsAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, CancellationToken cancellationToken)
+    {
+        var reservations = new List<Reservation>();
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT account_id, network_key, network_name, external_id, borrower, title, status,
                 status_label, author, material_type, pickup_library_id, pickup_library, reserved_on,

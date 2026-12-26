@@ -1,5 +1,7 @@
 using System.Globalization;
 using Librago.Synchronization;
+using Microsoft.Data.Sqlite;
+
 namespace Librago.Persistence;
 
 public sealed partial class LibragoDatabase
@@ -54,9 +56,16 @@ public sealed partial class LibragoDatabase
     public async Task<IReadOnlyList<NetworkSynchronizationState>> GetReservationNetworkStatesAsync(
         CancellationToken cancellationToken)
     {
-        var states = new List<NetworkSynchronizationState>();
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        return await ReadReservationNetworkStatesAsync(connection, null, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<NetworkSynchronizationState>> ReadReservationNetworkStatesAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, CancellationToken cancellationToken)
+    {
+        var states = new List<NetworkSynchronizationState>();
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             """
             SELECT

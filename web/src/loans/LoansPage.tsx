@@ -2,6 +2,10 @@ import { useState } from "react"
 import { useSearchParams } from "react-router"
 import { ListFilterIcon, XIcon } from "lucide-react"
 
+import { CollectionReadError } from "@/collections/collection-read-error"
+import { CollectionSynchronizationStatus } from "@/collections/collection-synchronization-status"
+import { useCalendarDate } from "@/collections/use-calendar-date"
+import { useCollection } from "@/collections/use-collection"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -14,12 +18,7 @@ import {
 } from "@/components/ui/dialog"
 import { LoanFilters } from "./loan-filters"
 import { LoanList } from "./loan-list"
-import {
-  LoanCoverageAlert,
-  LoanEmptyState,
-  LoanReadError,
-} from "./loan-data-states"
-import { LoanSynchronizationStatus } from "./loan-synchronization-status"
+import { LoanCoverageAlert, LoanEmptyState } from "./loan-data-states"
 import {
   emptyFilters,
   filterParams,
@@ -28,12 +27,10 @@ import {
   severityLabels,
   type Filters,
 } from "./loans"
-import { confidence, type LoansResponse } from "./loans-api"
-import { useLoans } from "./use-loans"
-import { useCalendarDate } from "./use-calendar-date"
+import { confidence, fetchLoans, type LoansResponse } from "./loans-api"
 
 export function LoansPage() {
-  const { data, error, now, isLoading, retry } = useLoans()
+  const { data, error, now, isLoading, retry } = useCollection(fetchLoans)
   if (!data)
     return (
       <section aria-labelledby="loans-heading" className="flex flex-col gap-6">
@@ -41,7 +38,12 @@ export function LoansPage() {
           Prêts en cours
         </h1>
         {error ? (
-          <LoanReadError initial isLoading={isLoading} retry={retry} />
+          <CollectionReadError
+            collection="les prêts"
+            initial
+            isLoading={isLoading}
+            retry={retry}
+          />
         ) : (
           <p role="status">Chargement des prêts…</p>
         )}
@@ -129,7 +131,13 @@ function LoadedLoans({
         Prêts en cours
       </h1>
 
-      {error && <LoanReadError isLoading={isLoading} retry={retry} />}
+      {error && (
+        <CollectionReadError
+          collection="les prêts"
+          isLoading={isLoading}
+          retry={retry}
+        />
+      )}
       <LoanCoverageAlert
         hasConfiguredAccounts={data.hasConfiguredAccounts}
         scope={scope}
@@ -262,7 +270,8 @@ function LoadedLoans({
         />
       )}
 
-      <LoanSynchronizationStatus
+      <CollectionSynchronizationStatus
+        title="Dernière mise à jour complète des prêts"
         synchronizations={synchronizations}
         networks={networks}
         timeZone={timeZone}

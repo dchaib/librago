@@ -11,36 +11,6 @@ import {
 } from "@/components/ui/empty"
 import type { confidence } from "./loans-api"
 
-export function LoanReadError({
-  initial = false,
-  isLoading,
-  retry,
-}: {
-  initial?: boolean
-  isLoading: boolean
-  retry: () => void
-}) {
-  return (
-    <Alert variant="destructive">
-      <AlertTitle>
-        {initial
-          ? "Impossible de charger les prêts"
-          : "Impossible d’actualiser les prêts"}
-      </AlertTitle>
-      <AlertDescription>
-        <p>
-          {initial
-            ? "Réessayez dans quelques instants."
-            : "Les dernières données reçues restent affichées."}
-        </p>
-        <Button variant="outline" onClick={retry} disabled={isLoading}>
-          {isLoading ? "Chargement…" : "Réessayer"}
-        </Button>
-      </AlertDescription>
-    </Alert>
-  )
-}
-
 export function LoanCoverageAlert({
   hasConfiguredAccounts,
   scope,

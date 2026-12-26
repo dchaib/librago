@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using Librago.Configuration;
 using Librago.Connectors;
 using Librago.Loans;
@@ -20,14 +21,156 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
     private LibragoDatabase Database => Factory.Services.GetRequiredService<LibragoDatabase>();
     private LibraryConnectorResolver Resolver => Factory.Services.GetRequiredService<LibraryConnectorResolver>();
     private static readonly DateOnly Observation = new(2026, 9, 26);
+    private static DateTimeOffset ObservedAt(int days = 0) =>
+        new(Observation.AddDays(days), new TimeOnly(12, 0), TimeSpan.Zero);
 
     private async Task SeedAsync(string accountId, string network, params ReservationSnapshot[] items) =>
         await Database.ReplaceAccountReservationsAsync(Account(accountId, network, "Lecteur Alpha"),
-            Resolver.Resolve(network).Network, items, Observation, CancellationToken.None);
+            Resolver.Resolve(network).Network, items, ObservedAt(), CancellationToken.None);
 
     private static ReservationSnapshot Item(string id, string title, ReservationStatus status = ReservationStatus.Available,
         string borrower = "Lecteur Alpha") => new(id, borrower, title, status,
             PickupLibrary: "Centre", PickupDeadline: Observation.AddDays(2), QueuePosition: 1);
+
+    [Fact]
+    public async Task ReadApiRetainsReservationDetailsAndDistinguishesLibrariesAcrossNetworks()
+    {
+        await SeedAsync("nantes-account", "Nantes", Item("source-identity", "À retirer"),
+            Item("2", "En transit", ReservationStatus.SoonAvailable) with { StatusLabel = "En transit" });
+        await SeedAsync("nozay-account", "Nozay", Item("source-identity", "En pause", ReservationStatus.Suspended) with
+        {
+            ReservedOn = Observation.AddDays(-1),
+            SuspensionStartsOn = Observation,
+            SuspensionEndsOn = Observation.AddDays(10)
+        });
+        await SeedAsync("removed-account", "Nantes", Item("3", "Hidden"));
+        using var client = Factory.CreateClient();
+        using var response = await client.GetAsync("/api/reservations", TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var json = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.DoesNotContain("nantes-account", json);
+        Assert.DoesNotContain("source-identity", json);
+        var data = (await response.Content.ReadFromJsonAsync<ReservationsResponse>(TestContext.Current.CancellationToken))!;
+        Assert.Equal(["available", "soon-available", "suspended"], data.Reservations.Select(item => item.Status));
+        var available = data.Reservations[0];
+        var suspended = data.Reservations[2];
+        Assert.NotEqual(available.Id, suspended.Id);
+        Assert.NotEqual(available.PickupLibraryId, suspended.PickupLibraryId);
+        Assert.Equal(2, data.PickupLibraries.Count);
+        Assert.All(data.PickupLibraries, option => Assert.StartsWith("Centre — ", option.Name));
+        Assert.True(available.ReservedOnEstimated);
+        Assert.True(available.AvailableOnEstimated);
+        Assert.Equal(Observation, available.AvailableOn);
+        Assert.Equal(1, available.QueuePosition);
+        Assert.Equal("En transit", data.Reservations[1].StatusLabel);
+        Assert.False(suspended.ReservedOnEstimated);
+        Assert.Null(suspended.AvailableOn);
+        Assert.Equal(Observation.AddDays(10), suspended.SuspensionEndsOn);
+    }
+
+    [Fact]
+    public async Task SuccessfulEmptySnapshotSurvivesFailureAndAccountConfigChanges()
+    {
+        var database = Database;
+        var accounts = Factory.Services.GetRequiredService<IOptions<LibragoOptions>>().Value.Accounts;
+        var network = Resolver.Resolve("Nantes").Network;
+        var nantes = accounts[0];
+        var cancellation = TestContext.Current.CancellationToken;
+        await database.SetLoanNetworkStateAsync(network.Key, network.DisplayName, ObservedAt(),
+            SynchronizationResult.Success, [nantes.AccountId], cancellation);
+        var before = await ReadReservations(Factory);
+        Assert.All(before.Synchronizations, state => Assert.Equal("unavailable", state.Coverage));
+
+        await database.ReplaceAccountReservationsAsync(nantes, network, [], ObservedAt(), cancellation);
+        await database.SetReservationNetworkStateAsync(network.Key, network.DisplayName, ObservedAt(),
+            SynchronizationResult.Success, [nantes.AccountId], cancellation);
+        await database.SetReservationNetworkStateAsync(network.Key, network.DisplayName, ObservedAt(1),
+            SynchronizationResult.Failed, [nantes.AccountId], cancellation);
+
+        await using var restarted = Factory.WithWebHostBuilder(_ => { });
+        var after = await ReadReservations(restarted);
+        Assert.Empty(after.Reservations);
+        var nantesState = after.Synchronizations.Single(state => state.NetworkId == network.Key);
+        Assert.Equal("complete", nantesState.Coverage);
+        Assert.Equal("failed", nantesState.Result);
+        Assert.True(nantesState.HasCurrentAccountCoverage);
+        Assert.Equal(ObservedAt(), nantesState.LastCompleteSuccessAt);
+        Assert.Equal("unavailable", after.Synchronizations.Single(state => state.NetworkId != network.Key).Coverage);
+
+        await using var removed = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+            {
+                var values = TestConfiguration();
+                configuration.Sources.Clear();
+                configuration.AddInMemoryCollection(values.Where(pair =>
+                    !pair.Key.StartsWith("Librago:Accounts:", StringComparison.Ordinal)));
+            }));
+        Assert.False((await ReadReservations(removed)).HasConfiguredAccounts);
+        await using var restored = Factory.WithWebHostBuilder(_ => { });
+        var restoredState = (await ReadReservations(restored)).Synchronizations.Single(state => state.NetworkId == network.Key);
+        Assert.Equal("complete", restoredState.Coverage);
+        Assert.Equal(ObservedAt(), restoredState.LastCompleteSuccessAt);
+        Assert.False(restoredState.HasCurrentAccountCoverage);
+    }
+
+    [Fact]
+    public async Task VersionSixMigrationBackfillsOnlyAttestedReservationCoverage()
+    {
+        var database = Database;
+        await SeedAsync("nantes-account", "Nantes", Item("1", "Réservation conservée"));
+        var network = Resolver.Resolve("Nozay").Network;
+        var cancellation = TestContext.Current.CancellationToken;
+        var oldNetwork = Resolver.Resolve("Nantes").Network;
+        await database.SetReservationNetworkStateAsync(oldNetwork.Key, oldNetwork.DisplayName, ObservedAt(-1),
+            SynchronizationResult.Success, ["nozay-account"], cancellation);
+        await database.SetReservationNetworkStateAsync(network.Key, network.DisplayName, ObservedAt(),
+            SynchronizationResult.Success, ["nozay-account"], cancellation);
+        var options = Factory.Services.GetRequiredService<IOptions<LibragoOptions>>();
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={options.Value.DatabasePath};Pooling=False");
+        await connection.OpenAsync(cancellation);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DROP TABLE reservation_account_coverage; PRAGMA user_version = 6;";
+        await command.ExecuteNonQueryAsync(cancellation);
+
+        await database.InitializeAsync(cancellation);
+        var snapshot = await database.ReadReservationSnapshotAsync(cancellation);
+        Assert.Equal("Réservation conservée", Assert.Single(snapshot.Reservations).Item.Title);
+        Assert.Equal("nozay-account", Assert.Single(snapshot.Coverage).AccountId);
+        var states = (await ReadReservations(Factory)).Synchronizations;
+        Assert.Equal("unavailable", states.Single(state => state.NetworkId != network.Key).Coverage);
+        Assert.Equal("complete", states.Single(state => state.NetworkId == network.Key).Coverage);
+    }
+
+    [Fact]
+    public async Task CoverageWriteFailureRollsBackReservationReplacement()
+    {
+        await SeedAsync("nantes-account", "Nantes", Item("1", "Réservation conservée"));
+        var options = Factory.Services.GetRequiredService<IOptions<LibragoOptions>>();
+        var cancellation = TestContext.Current.CancellationToken;
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={options.Value.DatabasePath};Pooling=False");
+        await connection.OpenAsync(cancellation);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_coverage BEFORE INSERT ON reservation_account_coverage
+            BEGIN SELECT RAISE(FAIL, 'test coverage write failure'); END;
+            """;
+        await command.ExecuteNonQueryAsync(cancellation);
+
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => Database.ReplaceAccountReservationsAsync(
+            options.Value.Accounts[0], Resolver.Resolve("Nantes").Network, [], ObservedAt(1), cancellation));
+        var snapshot = await Database.ReadReservationSnapshotAsync(cancellation);
+        Assert.Equal("Réservation conservée", Assert.Single(snapshot.Reservations).Item.Title);
+        Assert.Equal(ObservedAt(), Assert.Single(snapshot.Coverage).LastSuccessAt);
+    }
+
+    private static async Task<ReservationsResponse> ReadReservations(WebApplicationFactory<Program> factory)
+    {
+        using var client = factory.CreateClient();
+        return (await client.GetFromJsonAsync<ReservationsResponse>("/api/reservations", TestContext.Current.CancellationToken))!;
+    }
 
     [Theory]
     [InlineData(false)]
@@ -122,22 +265,22 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         Assert.Null(first.AvailableOn);
         var account = Account("nantes-account", "Nantes", "Lecteur Alpha");
         var network = Resolver.Resolve("Nantes").Network;
-        await Database.ReplaceAccountReservationsAsync(account, network, [Item("1", "Titre")], Observation.AddDays(3), CancellationToken.None);
+        await Database.ReplaceAccountReservationsAsync(account, network, [Item("1", "Titre")], ObservedAt(3), CancellationToken.None);
         var restarted = new LibragoDatabase(Factory.Services.GetRequiredService<IOptions<LibragoOptions>>(),
             Factory.Services.GetRequiredService<IWebHostEnvironment>());
         await restarted.InitializeAsync(CancellationToken.None);
         await restarted.ReplaceAccountReservationsAsync(account, network,
-            [Item("1", "Titre", ReservationStatus.Suspended)], Observation.AddDays(5), CancellationToken.None);
+            [Item("1", "Titre", ReservationStatus.Suspended)], ObservedAt(5), CancellationToken.None);
         var later = Assert.Single(await restarted.GetReservationsAsync(CancellationToken.None));
         Assert.Equal(Observation, later.ReservedOn);
         Assert.Equal(Observation.AddDays(3), later.AvailableOn);
         await restarted.ReplaceAccountReservationsAsync(account, network,
             [Item("1", "Titre") with { ReservedOn = Observation.AddDays(-1), AvailableOn = Observation.AddDays(2) }],
-            Observation.AddDays(6), CancellationToken.None);
+            ObservedAt(6), CancellationToken.None);
         var supplied = Assert.Single(await restarted.GetReservationsAsync(CancellationToken.None));
         Assert.Equal(Observation.AddDays(-1), supplied.ReservedOn);
         Assert.Equal(Observation.AddDays(2), supplied.AvailableOn);
-        await restarted.ReplaceAccountReservationsAsync(account, network, [], Observation.AddDays(7), CancellationToken.None);
+        await restarted.ReplaceAccountReservationsAsync(account, network, [], ObservedAt(7), CancellationToken.None);
         Assert.Empty(await restarted.GetReservationsAsync(CancellationToken.None));
     }
 
@@ -307,6 +450,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
                 DROP TABLE reservations;
                 DROP TABLE reservation_network_sync;
                 DROP TABLE loan_account_coverage;
+                DROP TABLE reservation_account_coverage;
                 ALTER TABLE loans DROP COLUMN first_observed_on;
                 ALTER TABLE loans RENAME COLUMN library TO branch;
                 ALTER TABLE loans ADD COLUMN refreshed_at TEXT NOT NULL DEFAULT '2026-09-26T08:00:00Z';
@@ -318,7 +462,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         Assert.Equal("Prêt conservé", Assert.Single(await database.GetLoansAsync(CancellationToken.None)).Item.Title);
         await SeedAsync("nantes-account", "Nantes", Item("1", "Original"));
         await Assert.ThrowsAsync<LibraryConnectorException>(() => database.ReplaceAccountReservationsAsync(
-            account, network, [Item("1", "Duplicate"), Item("1", "Duplicate")], Observation.AddDays(1), CancellationToken.None));
+            account, network, [Item("1", "Duplicate"), Item("1", "Duplicate")], ObservedAt(1), CancellationToken.None));
         Assert.Equal("Original", Assert.Single(await database.GetReservationsAsync(CancellationToken.None)).Item.Title);
     }
 
@@ -361,7 +505,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
                 """;
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
-        command.CommandText = $"DROP TABLE loan_account_coverage; ALTER TABLE loans DROP COLUMN first_observed_on; ALTER TABLE loans RENAME COLUMN library TO branch; ALTER TABLE loans ADD COLUMN refreshed_at TEXT NOT NULL DEFAULT '2026-09-26T08:00:00Z'; PRAGMA user_version = {version};";
+        command.CommandText = $"DROP TABLE loan_account_coverage; DROP TABLE reservation_account_coverage; ALTER TABLE loans DROP COLUMN first_observed_on; ALTER TABLE loans RENAME COLUMN library TO branch; ALTER TABLE loans ADD COLUMN refreshed_at TEXT NOT NULL DEFAULT '2026-09-26T08:00:00Z'; PRAGMA user_version = {version};";
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
 
         await database.InitializeAsync(CancellationToken.None);
@@ -379,7 +523,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('account_sync', 'loan_account_sync');";
         Assert.Equal(0L, await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
         command.CommandText = "PRAGMA user_version;";
-        Assert.Equal(6L, await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(7L, await command.ExecuteScalarAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -402,6 +546,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
             ALTER TABLE loans RENAME COLUMN library TO branch;
             PRAGMA user_version = 4;
             DROP TABLE loan_account_coverage;
+            DROP TABLE reservation_account_coverage;
             """;
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         await Database.InitializeAsync(CancellationToken.None);

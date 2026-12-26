@@ -1,4 +1,5 @@
 export type Option = { id: string; name: string }
+export type NetworkOption = Option & { configuredOrder?: number }
 
 export type Synchronization = {
   networkId: string
@@ -11,7 +12,7 @@ export type Synchronization = {
 }
 
 export type CollectionResponse = {
-  networks: Option[]
+  networks: NetworkOption[]
   borrowers: Option[]
   synchronizations: Synchronization[]
   hasConfiguredAccounts: boolean
@@ -32,13 +33,20 @@ const timestamp = (value: unknown) =>
   value === null || (text(value) && Number.isFinite(Date.parse(value)))
 export const option = (value: unknown) =>
   record(value) && text(value.id) && text(value.name)
+const networkOption = (value: unknown) =>
+  record(value) &&
+  option(value) &&
+  (value.configuredOrder === undefined ||
+    (typeof value.configuredOrder === "number" &&
+      Number.isInteger(value.configuredOrder) &&
+      value.configuredOrder >= 0))
 
 export function isCollectionResponse(
   value: Record<string, unknown>
 ): value is Record<string, unknown> & CollectionResponse {
   if (
     !Array.isArray(value.networks) ||
-    !value.networks.every(option) ||
+    !value.networks.every(networkOption) ||
     !Array.isArray(value.borrowers) ||
     !value.borrowers.every(option) ||
     !Array.isArray(value.synchronizations) ||
@@ -66,14 +74,21 @@ export function isCollectionResponse(
   return true
 }
 
+export function isStale(state: Synchronization, now: number): boolean {
+  return (
+    state.isStale ||
+    (state.lastCompleteSuccessAt !== null &&
+      now - Date.parse(state.lastCompleteSuccessAt) > 24 * 60 * 60 * 1000)
+  )
+}
+
 export function isCurrent(state: Synchronization, now: number): boolean {
   return (
     state.coverage === "complete" &&
     state.hasCurrentAccountCoverage &&
     state.result === "success" &&
-    !state.isStale &&
     state.lastCompleteSuccessAt !== null &&
-    now - Date.parse(state.lastCompleteSuccessAt) <= 24 * 60 * 60 * 1000
+    !isStale(state, now)
   )
 }
 

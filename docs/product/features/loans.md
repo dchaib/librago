@@ -187,7 +187,7 @@ At the bottom of the list page, show one line per network with the last complete
 
 ## Known data coverage
 
-Existing data without evidence of a complete successful account snapshot remains of unknown coverage until a successful synchronization establishes it.
+Existing records without evidence of a complete successful account snapshot remain stored with unknown coverage. The React lists and dashboard counts use records backed by usable snapshots.
 
 For each configured account and collection, distinguish a complete successful snapshot from the absence of any usable snapshot for that account and network. A successful empty snapshot is known data; the presence or absence of item records alone cannot establish whether an account has synchronized successfully. Preserve this distinction across later failed attempts and application restarts.
 

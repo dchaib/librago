@@ -6,6 +6,7 @@ using Librago.Synchronization;
 namespace Librago;
 
 public sealed record ReadOption(string Id, string Name);
+public sealed record ReadNetworkOption(string Id, string Name, int ConfiguredOrder);
 
 public sealed record CollectionSynchronization(
     string NetworkId, DateTimeOffset? LastAttemptAt, DateTimeOffset? LastCompleteSuccessAt,

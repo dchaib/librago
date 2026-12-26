@@ -17,11 +17,11 @@ The home page:
 
 - shows one summary for each configured library network;
 - shows current loan and reservation counts for each network;
-- highlights loans that should be returned soon;
+- shows the next loan return date in each network;
 - highlights reservations that are available for pickup;
-- highlights available reservations whose pickup deadline is close;
+- shows the next pickup deadline for available reservations in each network;
 - surfaces urgent situations across all networks;
-- links every actionable count to the corresponding filtered list;
+- links actionable counts to the corresponding filtered lists;
 - makes unreliable or incomplete data visible when necessary.
 
 The dashboard does not list individual loans or reservations.
@@ -30,7 +30,7 @@ Borrower information is not shown on the dashboard. The dashboard represents the
 
 ## Network summaries
 
-Show every configured library network in a stable configured order.
+Show every configured library network in the order of its first appearance in the account configuration.
 
 Each network contains a loan summary and a reservation summary.
 
@@ -39,33 +39,16 @@ Each network contains a loan summary and a reservation summary.
 For each network, show:
 
 - the total number of current loans;
-- the number of loans to return soon.
+- the earliest return deadline on or after today, when present.
 
 The total includes all current loans, including overdue loans.
 
-A loan is considered **to return soon** when its deadline severity is `Close` or more urgent:
-
-| Remaining time | Severity | Included |
-| --- | --- | --- |
-| Due date passed | `Overdue` | Yes |
-| 0–2 days | `Very Close` | Yes |
-| 3–6 days | `Close` | Yes |
-| 7–13 days | `Watch` | No |
-| 14 days or more | `Normal` | No |
-
-The dashboard should use the same deadline calculation and severity rules as the loans list rather than defining an independent return window.
+Include deadlines at any distance in the future. Show overdue loans in the global attention area. When every loan in a network is overdue, indicate that there is no upcoming return date.
 
 Example:
 
 > 8 prêts  
-> 3 à rendre prochainement
-
-When no loan qualifies, explicitly show that none requires attention soon rather than omitting the information.
-
-Example:
-
-> 2 prêts  
-> Aucun à rendre prochainement
+> Prochain retour — 14 janv. 2027
 
 ### Reservations
 
@@ -73,61 +56,37 @@ For each network, show:
 
 - the total number of current reservations;
 - the number of reservations currently available for pickup;
-- when applicable, the number of available reservations whose pickup deadline is close or has passed.
+- the earliest pickup deadline on or after today among available reservations with a supplied deadline.
 
 The total includes all current reservations regardless of status.
 
-Availability is the primary actionable reservation information. Pickup urgency is secondary.
+The count identifies how many reservations are reported available. The next date identifies the earliest upcoming pickup deadline among them.
 
 Example:
 
 > 5 réservations  
 > 2 disponibles  
-> 1 avec une date limite de retrait proche ou dépassée
+> Prochaine date limite de retrait — 16 janv. 2027
 
 A reservation counts as **available** whenever its last known status is `Available`, including when:
 
 - no pickup deadline is supplied;
 - the supplied pickup deadline has already passed.
 
-Do not infer a pickup deadline when none is provided.
-
-An available reservation's **pickup deadline requires attention** when its severity is `Close` or more urgent:
-
-| Remaining time | Severity | Included |
-| --- | --- | --- |
-| Pickup deadline passed | Expired | Yes |
-| 0–2 days | `Very Close` | Yes |
-| 3–6 days | `Close` | Yes |
-| 7–13 days | `Watch` | No |
-| 14 days or more | `Normal` | No |
-| No pickup deadline | Unknown | No |
-
-Use the same deadline calculation and severity thresholds as the reservations list.
-
-The combined pickup-attention count includes `Close`, `Very Close`, and `Expired`. Its label must cover both upcoming and passed deadlines, for example `date limite de retrait proche ou dépassée`. Reserve `date limite de retrait proche` alone for exact `Close` severity.
-
-When no reservation is available, explicitly show this:
+When no reservation is available, show the availability state:
 
 > 2 réservations  
 > Aucune disponible
 
-When reservations are available but none has a close or passed pickup deadline, do not show an additional zero-valued pickup urgency line.
-
-Example:
-
-> 5 réservations  
-> 2 disponibles
-
-rather than:
+When reservations are available and all pickup deadlines are missing or have passed, indicate that there is no upcoming pickup deadline. Report passed pickup deadlines in the global attention area.
 
 > 5 réservations  
 > 2 disponibles  
-> Aucune avec une date limite de retrait proche ou dépassée
+> Aucune date limite de retrait à venir
 
 ## Global urgent attention
 
-The dashboard must show a global attention area above the network summaries whenever known data contains at least one critical or urgent situation defined below.
+The dashboard must show a global attention area above the data-confidence warning and the network summaries whenever known data contains at least one critical or urgent situation defined below.
 
 This section is absent when no known item qualifies. Its absence must not imply that nothing requires attention when data is unreliable or incomplete; retain the separate data-confidence warning.
 
@@ -155,9 +114,9 @@ A passed reservation pickup deadline remains urgent rather than critical. The de
 
 A reservation reported as available after its pickup deadline remains part of the available count. The dashboard must not assume that it can still be collected, only report the last known status and the passed deadline.
 
-If very-close and expired pickup deadlines share a global count, use wording that covers both conditions. A count containing expired deadlines must not be described only as an upcoming deadline.
+Show very-close and expired pickup deadlines in one global count, with wording that covers both conditions.
 
-Do not promote `Close` items to the global attention area. `Close` items remain visible through the per-network summaries.
+Use the deadline severity rules of the loan and reservation lists. A `Close` deadline can appear as a network's next date. The global attention area includes only the critical and urgent cases listed above.
 
 This creates three levels of attention on the dashboard:
 
@@ -169,17 +128,15 @@ Critical and urgent situations should remain distinguishable even if they are pr
 
 ## Navigation
 
-Every dashboard count that represents a subset of data should navigate to the corresponding filtered full list.
+Every positive dashboard count and each network total backed by known data should navigate to the corresponding filtered full list. A zero network total is still a link. Upcoming dates and empty availability or date states are plain text.
 
 Examples:
 
 | Dashboard element | Destination |
 | --- | --- |
 | Total loans for a network | Loans filtered by that network |
-| Loans to return soon | Loans filtered by that network and `Close` or more urgent |
 | Total reservations for a network | Reservations filtered by that network |
 | Available reservations | Reservations filtered by that network and `Available` |
-| Available reservations with close or expired pickup deadlines | Reservations filtered by that network, `Available`, and `Close` or more urgent |
 | Global overdue loans | Loans across all networks filtered by `Overdue` |
 | Global very-close loans | Loans across all networks filtered by `Very Close` |
 | Global urgent reservations | Reservations across all networks filtered by `Available` and the union of `Very Close` and `Expired` |
@@ -212,7 +169,7 @@ When a synchronization fails but a previous successful snapshot exists:
 - derive counts from the preserved last-known records;
 - clearly indicate that the affected collection was not successfully updated.
 
-Recalculate deadline-based counts using today's date in the configured application time zone, even without a successful new synchronization. Preserving records does not freeze their deadline severity or attention counts.
+Select upcoming dates and recalculate urgency counts using today's date in the configured application time zone, even without a successful new synchronization. Qualify an upcoming date from unreliable data as the next known date.
 
 ### Stale data
 
@@ -270,14 +227,14 @@ User-facing wording should consistently distinguish:
 
 Suggested French wording:
 
-- `à rendre prochainement` for loans with `Close` or more urgent deadlines;
+- `prochain retour` for the earliest upcoming loan deadline;
 - `à rendre très prochainement` for loans with `Very Close` deadlines;
 - `disponible` / `disponibles` for reservations whose last known network status is `Available`, without guaranteeing that an expired or outdated reservation is still collectible;
-- `date limite de retrait proche` for an available reservation with a `Close` pickup deadline;
+- `prochaine date limite de retrait` for the earliest upcoming pickup deadline among available reservations;
 - `date limite de retrait très proche` for an available reservation with a `Very Close` pickup deadline;
 - `date limite de retrait dépassée` when the pickup deadline of an available reservation has passed.
 
-For the combined per-network pickup-attention count, use `date limite de retrait proche ou dépassée` or equivalent wording covering `Close`, `Very Close`, and `Expired`.
+For the combined global pickup count, use wording that covers both very-close and expired deadlines.
 
 Pickup deadline wording must not imply that an available reservation cannot already be collected.
 
@@ -295,21 +252,20 @@ The home dashboard is functionally complete when:
 
 - every configured network is shown in a stable order;
 - each network shows its total current loan count;
-- each network shows how many loans have `Close`, `Very Close`, or `Overdue` severity;
-- overdue loans remain part of both the total loan count and the loans requiring attention;
+- each network shows the earliest loan return date on or after today when available;
+- overdue loans remain part of the total loan count and global critical attention;
 - each network shows its total current reservation count;
 - each network shows how many reservations are currently available;
 - available reservations remain counted even when their pickup deadline is missing or has passed;
-- an available reservation with a `Close`, `Very Close`, or passed pickup deadline is reflected in the pickup-attention count;
-- a reservation without a pickup deadline is not considered close;
-- zero-valued primary states such as `Aucun à rendre prochainement` and `Aucune disponible` are explicit;
-- zero-valued pickup urgency is omitted;
+- each network shows the earliest pickup deadline on or after today among available reservations with a supplied date;
+- the absence of an upcoming date is explicit when the network has loans or available reservations;
+- zero availability is explicit;
 - overdue loans appear in the global urgent area as critical attention;
 - very-close loans appear in the global urgent area as urgent attention;
 - very-close or expired available reservations appear in the global urgent area as urgent attention;
 - the global attention area is present whenever known data contains critical or urgent items, and combined pickup labels cover both very-close and expired deadlines;
 - `Close` items do not appear in the global urgent area;
-- every dashboard count links to the corresponding filtered full list;
+- positive counts and network totals backed by known data link to the corresponding filtered full list, including zero network totals;
 - borrower information is not required on the dashboard;
 - filters previously used on full lists do not alter dashboard totals;
 - normal reliable data does not produce synchronization noise;
@@ -317,5 +273,5 @@ The home dashboard is functionally complete when:
 - partial data is not presented as a verified total;
 - unavailable data is not represented as zero;
 - successful empty account snapshots remain distinguishable from missing snapshots, including after a later failed attempt;
-- deadline-based counts are recalculated from preserved records as the calendar day changes;
+- upcoming dates and urgency counts are recalculated from preserved records as the calendar day changes;
 - the dashboard never needs to display individual loan or reservation records to fulfil its purpose.

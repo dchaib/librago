@@ -1,6 +1,7 @@
-import { useState } from "react"
-import { BookOpenIcon, LandmarkIcon, UserRoundIcon } from "lucide-react"
+import { LandmarkIcon, UserRoundIcon } from "lucide-react"
 
+import { CollectionTableHeader } from "@/collections/collection-table-header"
+import { DocumentCover } from "@/collections/document-cover"
 import {
   Item,
   ItemContent,
@@ -14,8 +15,6 @@ import {
   TableBody,
   TableCaption,
   TableCell,
-  TableHead,
-  TableHeader,
   TableRow,
 } from "@/components/ui/table"
 import {
@@ -25,33 +24,6 @@ import {
   type Loan,
   type Option,
 } from "./loans"
-
-function Cover({ loan }: { loan: Loan }) {
-  const [failedSource, setFailedSource] = useState<string>()
-  const missing = !loan.cover || loan.cover === failedSource
-
-  return (
-    <div className="flex h-21 w-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border">
-      {missing ? (
-        <BookOpenIcon
-          role="img"
-          aria-label="Couverture indisponible"
-          className="size-4"
-        />
-      ) : (
-        <img
-          src={loan.cover}
-          alt=""
-          width="56"
-          height="84"
-          loading="lazy"
-          className="h-full w-full object-cover"
-          onError={() => setFailedSource(loan.cover)}
-        />
-      )}
-    </div>
-  )
-}
 
 function Deadline({ loan, today }: { loan: Loan; today: string }) {
   const days = remainingDays(loan.dueDate, today)
@@ -94,7 +66,7 @@ export function LoanList({
             variant="outline"
             className="flex-nowrap items-start"
           >
-            <Cover loan={loan} />
+            <DocumentCover src={loan.cover} />
             <ItemContent className="min-w-0 wrap-anywhere">
               <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-start gap-2">
                 <ItemContent className="min-w-0">
@@ -136,26 +108,13 @@ export function LoanList({
           <TableCaption className="sr-only">
             Prêts de tous les emprunteurs, par date de retour croissante
           </TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Document</TableHead>
-              <TableHead scope="col" className="w-40">
-                Réseau
-              </TableHead>
-              <TableHead scope="col" className="w-40">
-                Emprunteur
-              </TableHead>
-              <TableHead scope="col" className="w-40 text-right">
-                Échéance
-              </TableHead>
-            </TableRow>
-          </TableHeader>
+          <CollectionTableHeader deadlineLabel="Échéance" />
           <TableBody>
             {loans.map((loan) => (
               <TableRow key={loan.id}>
                 <TableCell className="whitespace-normal">
                   <Item size="xs" className="flex-nowrap">
-                    <Cover loan={loan} />
+                    <DocumentCover src={loan.cover} />
                     <ItemContent className="min-w-0 wrap-anywhere">
                       <ItemTitle className="line-clamp-none">
                         {loan.title}

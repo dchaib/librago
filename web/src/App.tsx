@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router"
 
 import { AppShell } from "@/components/AppShell"
 import { LoansPage } from "@/loans/LoansPage"
+import { ReservationsPage } from "@/reservations/ReservationsPage"
 
 function PlaceholderPage({ title }: { title: string }) {
   return (
@@ -21,10 +22,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route index element={<PlaceholderPage title="Accueil" />} />
           <Route path="loans" element={<LoansPage />} />
-          <Route
-            path="reservations"
-            element={<PlaceholderPage title="Réservations" />}
-          />
+          <Route path="reservations" element={<ReservationsPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

@@ -20,12 +20,12 @@ Local development requires no OIDC provider, application login or TLS certificat
 | `npm run dev` | Start the development server with hot reload. |
 | `npm run typecheck` | Check TypeScript project types. |
 | `npm run lint` | Run ESLint. |
-| `npm test` | Run the loan domain tests using Node's test runner. |
+| `npm test` | Run domain and API client tests using Node's test runner. |
 | `npm run build` | Check types and build static assets into `dist/`. |
 | `npm run preview` | Serve the built assets locally after a build. |
 | `npm run format` | Format TypeScript and TSX files with Prettier, including Tailwind class ordering. |
 
-The tests cover date calculations, severity thresholds, sorting, URL filters, API decoding, HTTP failures and data-confidence rules. They do not verify browser layout or interactions. Check the Loans page at mobile and desktop widths, in light and dark modes, when changing its presentation.
+The tests cover date calculations, severity thresholds, sorting, URL filters, API decoding, HTTP failures and data-confidence rules. They do not verify browser layout or interactions. Check the Loans and Reservations pages at mobile and desktop widths, in light and dark modes, when changing their presentation.
 
 ## Source layout
 
@@ -39,13 +39,12 @@ The tests cover date calculations, severity thresholds, sorting, URL filters, AP
 | `src/index.css` | Tailwind imports, shadcn theme variables, fonts, and base styles. |
 | `src/loans/LoansPage.tsx` | Loan page composition, URL filters, and the mobile filter dialog. |
 | `src/loans/loan-data-states.tsx` | Read errors, coverage alerts, and empty states. |
-| `src/loans/loan-synchronization-status.tsx` | Per-network synchronization times and confidence indicators. |
 | `src/loans/loan-filters.tsx` | Desktop and mobile filter controls. |
 | `src/loans/loan-list.tsx` | Mobile loan list, desktop table, covers, and deadlines. |
 | `src/loans/loans.ts` | Pure domain types, date calculations, sorting, and filtering. |
-| `src/loans/use-calendar-date.ts` | Calendar-day updates in the application time zone. |
-| `src/loans/loans-api.ts` | API contract, response validation and data-confidence rules. |
-| `src/loans/use-loans.ts` | Cancellable reads on entry/foreground return, five-minute throttling and preserved data on errors. |
+| `src/loans/loans-api.ts` | Loan API contract and response validation. |
+| `src/reservations/` | Reservations page, list, filters, and API contract. |
+| `src/collections/` | Shared local calendar, read lifecycle, filters, and synchronization confidence. |
 | `tests/fixtures/mock-loans.ts` | Synthetic test data; never imported by the application. |
 | `tests/loans.test.ts` | Domain tests. |
 | `public/` | Static assets served from the site root. |
@@ -65,6 +64,7 @@ Keep `CSPProvider disableStyleElements` around the application in `src/main.tsx`
 ## Product and architecture references
 
 - [Loans behavior](../docs/product/features/loans.md)
+- [Reservations behavior](../docs/product/features/reservations.md)
 - [Web architecture and hosting](../docs/architecture/web.md)
 - [Design principles](../docs/design/principles.md) and [visual foundations](../docs/design/foundations.md)
 

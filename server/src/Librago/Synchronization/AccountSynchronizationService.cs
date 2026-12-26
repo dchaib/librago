@@ -104,10 +104,8 @@ public sealed partial class AccountSynchronizationService(
             if (!result.IsSuccess || result.Value is null)
                 throw new LibraryConnectorException(result.FailureKind ?? LibraryConnectorFailureKind.UnexpectedResponse,
                     "The connector did not return a complete reservation snapshot.");
-            var observedOn = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
-                attemptedAt, TimeZoneInfo.FindSystemTimeZoneById(options.Value.TimeZone)).DateTime);
             await database.ReplaceAccountReservationsAsync(configured.Account, configured.Connector.Network,
-                result.Value, observedOn, cancellationToken);
+                result.Value, attemptedAt, cancellationToken);
             LogSynchronized(logger, "reservations", configured.Connector.Network.Key, result.Value.Count);
             return true;
         }

@@ -4,6 +4,7 @@ using Librago.Connectors.Nantes;
 using Librago.Connectors.Nozay;
 using Librago.Persistence;
 using Librago.Loans;
+using Librago.Reservations;
 using Librago.Synchronization;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
@@ -48,6 +49,7 @@ builder.Services.AddScoped<AccountSynchronizationService>();
 builder.Services.AddHostedService<SynchronizationWorker>();
 builder.Services.AddRazorPages();
 builder.Services.AddScoped<LoanQuery>();
+builder.Services.AddScoped<ReservationQuery>();
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
@@ -85,6 +87,13 @@ app.Use(async (context, next) =>
 
 var database = app.Services.GetRequiredService<LibragoDatabase>();
 await database.InitializeAsync(CancellationToken.None);
+var configuredAccounts = app.Services.GetRequiredService<IOptions<LibragoOptions>>().Value.Accounts;
+var connectorResolver = app.Services.GetRequiredService<LibraryConnectorResolver>();
+var configuredNetworks = configuredAccounts
+    .GroupBy(account => connectorResolver.Resolve(account.Network).Network.Key)
+    .Select(group => new ConfiguredNetwork(group.Key, group.Select(account => account.AccountId).ToArray()))
+    .ToArray();
+await database.InvalidateChangedReservationAccountSetsAsync(configuredNetworks, CancellationToken.None);
 
 if (!app.Environment.IsDevelopment())
 {
@@ -100,6 +109,8 @@ app.MapGet("/health", async (LibragoDatabase database, CancellationToken cancell
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
 app.MapRazorPages();
 app.MapGet("/api/loans", (LoanQuery query, CancellationToken cancellationToken) =>
+    query.ExecuteAsync(cancellationToken));
+app.MapGet("/api/reservations", (ReservationQuery query, CancellationToken cancellationToken) =>
     query.ExecuteAsync(cancellationToken));
 
 await app.RunAsync();

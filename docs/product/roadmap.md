@@ -34,6 +34,8 @@ The home dashboard is described in [`features/dashboard.md`](features/dashboard.
 
 The [React/API architecture](../architecture/overview.md) belongs to this migration. Version 0.3 focuses on the dashboard, interface redesign and frontend/API integration. OIDC implementation is deferred to the later cross-cutting work below; the deployed application continues to use its existing Forward Auth protection.
 
+The loans and reservations lists now run in React against the application API in development. Switching the deployed interface to React is a separate step.
+
 - frontend/API foundations and same-origin hosting;
 - technical implementation of the design system;
 - deployment checks relevant to the migrated interface; OIDC-specific validation is deferred with its implementation.

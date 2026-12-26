@@ -5,14 +5,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { isCurrent, type LoansResponse } from "./loans-api"
+import { isCurrent, type CollectionResponse } from "./collection-api"
 
-export function LoanSynchronizationStatus({
+export function CollectionSynchronizationStatus({
+  title,
   synchronizations,
   networks,
   timeZone,
   now,
-}: Pick<LoansResponse, "synchronizations" | "networks" | "timeZone"> & {
+}: Pick<CollectionResponse, "synchronizations" | "networks" | "timeZone"> & {
+  title: string
   now: number
 }) {
   return (
@@ -20,7 +22,7 @@ export function LoanSynchronizationStatus({
       <Card>
         <CardHeader>
           <CardTitle>
-            <h2>Dernière mise à jour complète des prêts</h2>
+            <h2>{title}</h2>
           </CardTitle>
           <CardDescription>Fuseau horaire : {timeZone}</CardDescription>
         </CardHeader>

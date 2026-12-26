@@ -12,7 +12,7 @@ public sealed record ReservationDto(
     DateOnly? PickupDeadline, int? QueuePosition, DateOnly? SuspensionStartsOn, DateOnly? SuspensionEndsOn);
 
 public sealed record ReservationsResponse(
-    IReadOnlyList<ReservationDto> Reservations, IReadOnlyList<ReadOption> Networks,
+    IReadOnlyList<ReservationDto> Reservations, IReadOnlyList<ReadNetworkOption> Networks,
     IReadOnlyList<ReadOption> Borrowers, IReadOnlyList<ReadOption> PickupLibraries,
     IReadOnlyList<CollectionSynchronization> Synchronizations, bool HasConfiguredAccounts, string TimeZone);
 
@@ -23,23 +23,24 @@ public sealed class ReservationQuery(
     public async Task<ReservationsResponse> ExecuteAsync(CancellationToken cancellationToken)
     {
         var accountGroups = options.Value.Accounts
-            .GroupBy(account => resolver.Resolve(account.Network).Network, account => account.AccountId)
-            .OrderBy(group => group.Key.DisplayName, StringComparer.Ordinal).ToArray();
+            .GroupBy(account => resolver.Resolve(account.Network).Network, account => account.AccountId).ToArray();
         var snapshot = await database.ReadReservationSnapshotAsync(cancellationToken);
         var accountsByNetwork = accountGroups.ToDictionary(group => group.Key.Key,
             group => group.ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.Ordinal);
+        var knownAccounts = snapshot.Coverage.ToLookup(c => c.NetworkKey, c => c.AccountId, StringComparer.Ordinal);
         var reservations = snapshot.Reservations.Where(reservation =>
             accountsByNetwork.TryGetValue(reservation.NetworkKey, out var ids) &&
-            ids.Contains(reservation.AccountId)).ToArray();
-        var networks = accountGroups.Select(group => new ReadOption(group.Key.Key, group.Key.DisplayName)).ToArray();
+            ids.Contains(reservation.AccountId) &&
+            knownAccounts[reservation.NetworkKey].Contains(reservation.AccountId, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var networks = accountGroups.Select((group, index) => new ReadNetworkOption(group.Key.Key, group.Key.DisplayName, index))
+            .OrderBy(network => network.Name, StringComparer.Ordinal).ToArray();
         var borrowers = ReadIdentity.Borrowers(reservations.Select(reservation => reservation.Item.Borrower));
         var pickupLibraries = GetPickupLibraries(reservations, networks);
         var now = timeProvider.GetUtcNow();
         var synchronizations = networks.Select(network =>
         {
             var ids = accountsByNetwork[network.Id];
-            var known = snapshot.Coverage.Count(coverage =>
-                coverage.NetworkKey == network.Id && ids.Contains(coverage.AccountId));
+            var known = knownAccounts[network.Id].Count(ids.Contains);
             var state = snapshot.NetworkStates.FirstOrDefault(state => state.NetworkKey == network.Id);
             return CollectionSynchronization.Create(network.Id, state, state?.CoversAccounts(ids) ?? false,
                 known, ids.Count, now);
@@ -48,7 +49,7 @@ public sealed class ReservationQuery(
             networks, borrowers, pickupLibraries, synchronizations, networks.Length > 0, options.Value.TimeZone);
     }
 
-    private static ReadOption[] GetPickupLibraries(Reservation[] reservations, ReadOption[] networks)
+    private static ReadOption[] GetPickupLibraries(Reservation[] reservations, ReadNetworkOption[] networks)
     {
         var libraries = reservations.Where(reservation => reservation.Item.PickupLibrary is not null)
             .OrderBy(reservation => reservation.Item.PickupLibrary, StringComparer.Ordinal)

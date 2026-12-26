@@ -4,6 +4,7 @@ using Librago.Configuration;
 using Librago.Connectors;
 using Librago.Loans;
 using Librago.Persistence;
+using Librago.Reservations;
 using Librago.Synchronization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -21,7 +22,7 @@ public sealed class LoansApiTests : IAsyncLifetime
     private readonly List<WebApplicationFactory<Program>> _factories = [];
     private static readonly DateTimeOffset SuccessAt = new(2026, 10, 20, 10, 0, 0, TimeSpan.Zero);
     private readonly Clock _clock = new() { Now = SuccessAt };
-    private readonly ReadOnlyConnector _connector = new();
+    private readonly ReadOnlyConnector _connector = new(new("Nantes", "nantes", "Synthetic network"));
 
     [Fact]
     public async Task ContractUsesPrivateStableIdentitiesAndConfiguredAccountNetworkPairs()
@@ -132,11 +133,14 @@ public sealed class LoansApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MigrationBackfillsOnlyProvenCoverageWithoutLosingLoans()
+    public async Task MigrationKeepsUnverifiedRecordsInStorageAndReadsOnlyProvenSnapshots()
     {
         var factory = Factory();
         var database = factory.Services.GetRequiredService<LibragoDatabase>();
         await Seed(database, "a");
+        await database.ReplaceAccountReservationsAsync(Account("a"), _connector.Network,
+            [new("reservation", "Reader", "Synthetic reservation", ReservationStatus.Available)],
+            SuccessAt, TestContext.Current.CancellationToken);
         await State(database, SynchronizationResult.Success, ["b"]);
         await using (var connection = new SqliteConnection($"Data Source={Path.Combine(_directory, "test.db")};Pooling=False"))
         {
@@ -149,7 +153,15 @@ public sealed class LoansApiTests : IAsyncLifetime
         var snapshot = await database.ReadLoanSnapshotAsync(TestContext.Current.CancellationToken);
         Assert.Single(snapshot.Loans);
         Assert.Equal("b", Assert.Single(snapshot.Coverage).AccountId);
-        Assert.Equal("partial", Assert.Single((await Read(factory)).Synchronizations).Coverage);
+        var response = await Read(factory);
+        Assert.Equal("partial", Assert.Single(response.Synchronizations).Coverage);
+        Assert.Empty(response.Loans);
+        Assert.Single((await database.ReadReservationSnapshotAsync(TestContext.Current.CancellationToken)).Reservations);
+        using var client = factory.CreateClient();
+        var reservations = await client.GetFromJsonAsync<ReservationsResponse>("/api/reservations", TestContext.Current.CancellationToken);
+        Assert.NotNull(reservations);
+        Assert.Equal("unavailable", Assert.Single(reservations.Synchronizations).Coverage);
+        Assert.Empty(reservations.Reservations);
     }
 
     [Fact]
@@ -248,7 +260,23 @@ public sealed class LoansApiTests : IAsyncLifetime
         Assert.Empty(response.Synchronizations);
     }
 
-    private WebApplicationFactory<Program> Factory(string environment = "Development", int accountCount = 2)
+    [Fact]
+    public async Task CollectionReadsShareConfiguredNetworkOrderWithNoSnapshots()
+    {
+        using var client = Factory(accountNetworks: ["Nozay", "Nantes", "Nozay"]).CreateClient();
+        var cancellation = TestContext.Current.CancellationToken;
+        var loans = await client.GetFromJsonAsync<LoansResponse>("/api/loans", cancellation);
+        var reservations = await client.GetFromJsonAsync<ReservationsResponse>("/api/reservations", cancellation);
+        Assert.NotNull(loans);
+        Assert.NotNull(reservations);
+        Assert.Equal([("nantes", 1), ("nozay", 0)], loans.Networks.Select(n => (n.Id, n.ConfiguredOrder)));
+        Assert.Equal(loans.Networks, reservations.Networks);
+        Assert.Empty(loans.Loans);
+        Assert.Empty(reservations.Reservations);
+    }
+
+    private WebApplicationFactory<Program> Factory(string environment = "Development", int accountCount = 2,
+        string[]? accountNetworks = null)
     {
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
@@ -261,11 +289,11 @@ public sealed class LoansApiTests : IAsyncLifetime
                     ["Librago:DatabasePath"] = Path.Combine(_directory, "test.db"),
                     ["Librago:TimeZone"] = "Europe/Paris"
                 };
-                for (var i = 0; i < accountCount; i++)
+                for (var i = 0; i < (accountNetworks?.Length ?? accountCount); i++)
                 {
                     var prefix = $"Librago:Accounts:{i}:";
-                    values[prefix + "AccountId"] = i == 0 ? "a" : "b";
-                    values[prefix + "Network"] = "Nantes";
+                    values[prefix + "AccountId"] = ((char)('a' + i)).ToString();
+                    values[prefix + "Network"] = accountNetworks?[i] ?? "Nantes";
                     values[prefix + "Borrower"] = "Reader";
                     values[prefix + "Username"] = "synthetic-user";
                     values[prefix + "Password"] = "synthetic-password";
@@ -281,6 +309,7 @@ public sealed class LoansApiTests : IAsyncLifetime
                 services.AddSingleton<TimeProvider>(_clock);
                 services.RemoveAll<ILibraryConnector>();
                 services.AddSingleton<ILibraryConnector>(_connector);
+                services.AddSingleton<ILibraryConnector>(new ReadOnlyConnector(new("Nozay", "nozay", "Z network")));
             });
         });
         _factories.Add(factory);
@@ -323,10 +352,10 @@ public sealed class LoansApiTests : IAsyncLifetime
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class ReadOnlyConnector : ILibraryConnector
+    private sealed class ReadOnlyConnector(LibraryNetworkDescriptor network) : ILibraryConnector
     {
         public int Calls { get; private set; }
-        public LibraryNetworkDescriptor Network { get; } = new("Nantes", "nantes", "Synthetic network");
+        public LibraryNetworkDescriptor Network { get; } = network;
         public Task<AccountSnapshot> GetAccountSnapshotAsync(LibraryAccountOptions account, CancellationToken cancellationToken)
         {
             Calls++;

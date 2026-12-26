@@ -7,7 +7,7 @@ namespace Librago.Loans;
 
 public sealed record LoanDto(string Id, string Title, string? Author, string NetworkId, string BorrowerId, DateOnly DueDate);
 public sealed record LoansResponse(
-    IReadOnlyList<LoanDto> Loans, IReadOnlyList<ReadOption> Networks, IReadOnlyList<ReadOption> Borrowers,
+    IReadOnlyList<LoanDto> Loans, IReadOnlyList<ReadNetworkOption> Networks, IReadOnlyList<ReadOption> Borrowers,
     IReadOnlyList<CollectionSynchronization> Synchronizations, bool HasConfiguredAccounts, string TimeZone);
 
 public sealed class LoanQuery(
@@ -22,17 +22,19 @@ public sealed class LoanQuery(
             Network = resolver.Resolve(a.Network).Network
         }).ToArray();
         var snapshot = await database.ReadLoanSnapshotAsync(cancellationToken);
+        var knownAccounts = snapshot.Coverage.ToLookup(c => c.NetworkKey, c => c.AccountId, StringComparer.Ordinal);
         var loans = snapshot.Loans.Where(l => accounts.Any(a =>
             StringComparer.OrdinalIgnoreCase.Equals(a.AccountId, l.AccountId) &&
-            StringComparer.Ordinal.Equals(a.Network.Key, l.NetworkKey))).ToArray();
-        var networks = accounts.Select(a => new ReadOption(a.Network.Key, a.Network.DisplayName))
-            .DistinctBy(n => n.Id).OrderBy(n => n.Name, StringComparer.Ordinal).ToArray();
+            StringComparer.Ordinal.Equals(a.Network.Key, l.NetworkKey)) &&
+            knownAccounts[l.NetworkKey].Contains(l.AccountId, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var networks = accounts.DistinctBy(a => a.Network.Key)
+            .Select((account, index) => new ReadNetworkOption(account.Network.Key, account.Network.DisplayName, index))
+            .OrderBy(n => n.Name, StringComparer.Ordinal).ToArray();
         var borrowers = ReadIdentity.Borrowers(loans.Select(l => l.Item.Borrower));
         var statuses = networks.Select(network =>
         {
             var ids = accounts.Where(a => a.Network.Key == network.Id).Select(a => a.AccountId).ToArray();
-            var known = ids.Count(id => snapshot.Coverage.Any(c => c.NetworkKey == network.Id &&
-                StringComparer.OrdinalIgnoreCase.Equals(c.AccountId, id)));
+            var known = ids.Count(id => knownAccounts[network.Id].Contains(id, StringComparer.OrdinalIgnoreCase));
             var state = snapshot.NetworkStates.FirstOrDefault(s => s.NetworkKey == network.Id);
             return CollectionSynchronization.Create(network.Id, state, state?.CoversAccounts(ids) ?? false,
                 known, ids.Length, timeProvider.GetUtcNow());

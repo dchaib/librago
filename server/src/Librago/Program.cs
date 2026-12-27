@@ -47,12 +47,17 @@ builder.Services.AddSingleton<ILibraryConnector, NozayLibraryConnector>();
 builder.Services.AddSingleton<LibraryConnectorResolver>();
 builder.Services.AddScoped<AccountSynchronizationService>();
 builder.Services.AddHostedService<SynchronizationWorker>();
-builder.Services.AddRazorPages();
 builder.Services.AddScoped<LoanQuery>();
 builder.Services.AddScoped<ReservationQuery>();
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler();
+    app.UseHsts();
+}
 
 // Deployed UI and API access must be protected by the reverse proxy's Forward Auth.
 app.Use(async (context, next) =>
@@ -95,23 +100,36 @@ var configuredNetworks = configuredAccounts
     .ToArray();
 await database.InvalidateChangedReservationAccountSetsAsync(configuredNetworks, CancellationToken.None);
 
-if (!app.Environment.IsDevelopment())
+var webFiles = new StaticFileOptions
 {
-    app.UseExceptionHandler("/Error");
-    app.UseHsts();
-}
-
-app.UseStaticFiles();
+    OnPrepareResponse = context =>
+    {
+        var path = context.Context.Request.Path;
+        if (path.StartsWithSegments("/assets"))
+            context.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        else if (context.File.Name == "index.html")
+            context.Context.Response.Headers.CacheControl = "no-cache";
+    }
+};
+app.UseStaticFiles(webFiles);
 app.UseRouting();
 app.MapGet("/health", async (LibragoDatabase database, CancellationToken cancellationToken) =>
     await database.CanConnectAsync(cancellationToken)
         ? Results.Ok(new { status = "healthy" })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
-app.MapRazorPages();
 app.MapGet("/api/loans", (LoanQuery query, CancellationToken cancellationToken) =>
     query.ExecuteAsync(cancellationToken));
 app.MapGet("/api/reservations", (ReservationQuery query, CancellationToken cancellationToken) =>
     query.ExecuteAsync(cancellationToken));
+
+// Keep missing API endpoints and static assets out of the SPA fallback.
+foreach (var prefix in new[] { "/api", "/health", "/assets", "/brand" })
+{
+    app.MapFallback($"{prefix}/{{**path}}", () => Results.NotFound())
+        .WithMetadata(new HttpMethodMetadata([HttpMethods.Get, HttpMethods.Head]));
+}
+
+app.MapFallbackToFile("index.html", webFiles);
 
 await app.RunAsync();
 

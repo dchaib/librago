@@ -72,17 +72,77 @@ try {
     }
 
     $browserProbe = @'
+const assert = require('node:assert/strict');
 const { chromium } = require('/app/.playwright/package');
+const origin = 'http://127.0.0.1:8080';
+
+async function checkWebRoutes(page) {
+  for (const [route, heading] of [
+    ['/', '#dashboard-heading'],
+    ['/loans', '#loans-heading'],
+    ['/reservations', '#reservations-heading']
+  ]) {
+    const response = await page.goto(origin + route);
+    assert.equal(response.status(), 200, route);
+    assert.equal(response.headers()['cache-control'], 'no-cache', route);
+    await page.locator(heading).waitFor({ timeout: 5000 });
+  }
+
+  const head = await fetch(origin + '/loans', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.match(head.headers.get('content-type'), /^text\/html/);
+
+  const bundle = await page.locator('script[src^="/assets/"]').getAttribute('src');
+  const asset = await fetch(origin + bundle);
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get('cache-control'), /\bimmutable\b/);
+
+  for (const route of ['/api/loans', '/api/reservations']) {
+    const api = await fetch(origin + route);
+    assert.equal(api.status, 200, route);
+    assert.match(api.headers.get('content-type'), /^application\/json/, route);
+    assert.equal(api.headers.get('cache-control'), 'no-store', route);
+  }
+
+  for (const route of ['/api', '/api/unknown']) {
+    const missingApi = await fetch(origin + route);
+    assert.equal(missingApi.status, 404, route);
+    assert.match(missingApi.headers.get('content-type'), /^application\/problem\+json/, route);
+    assert.equal(missingApi.headers.get('cache-control'), 'no-store', route);
+  }
+
+  for (const route of ['/assets/missing.js', '/assets/missing', '/brand/missing', '/health/unknown', '/css/site.css']) {
+    const response = await fetch(origin + route);
+    assert.equal(response.status, 404, route);
+    assert.doesNotMatch(await response.text(), /<div id="root">/, route);
+  }
+
+  const missingPage = await page.goto(origin + '/unknown/nested');
+  assert.equal(missingPage.status(), 200);
+  await page.getByRole('heading', { level: 1, name: 'Page introuvable' }).waitFor({ timeout: 5000 });
+  await page.locator('main').getByRole('link', { name: /Retour/ }).click();
+  await page.locator('#dashboard-heading').waitFor({ timeout: 5000 });
+
+  const post = await fetch(origin + '/loans', { method: 'POST' });
+  assert.ok(post.status >= 400, 'POST /loans must be rejected');
+  assert.doesNotMatch(await post.text(), /<div id="root">/);
+}
+
 (async () => {
   for (const headless of [true, false]) {
     const browser = await chromium.launch({ headless, channel: 'chromium', chromiumSandbox: true });
-    await browser.close();
+    try {
+      if (headless) await checkWebRoutes(await browser.newPage());
+    } finally {
+      await browser.close();
+    }
   }
-})().catch(error => { console.error(error.name); process.exit(1); });
+})().catch(error => { console.error(error.message); process.exit(1); });
 '@
-    Invoke-Container @(
-        "exec", "--env", "DISPLAY=:99", $containerName,
-        "/app/.playwright/node/linux-x64/node", "-e", $browserProbe)
+    $browserProbe | & docker exec --interactive --env DISPLAY=:99 $containerName /app/.playwright/node/linux-x64/node -
+    if ($LASTEXITCODE -ne 0) {
+        throw "The Chromium or web routing check failed."
+    }
 }
 finally {
     & docker rm --force $containerName 2>$null | Out-Null

@@ -1,5 +1,14 @@
 # syntax=docker/dockerfile:1
 
+FROM node:26.15.1-slim AS web-build
+WORKDIR /source/web
+
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+
+COPY web/ ./
+RUN npm run build && test -s dist/index.html
+
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /source
 
@@ -15,6 +24,7 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
     --locked-mode
 
 COPY server/src/Librago/ src/Librago/
+COPY --from=web-build /source/web/dist/ src/Librago/wwwroot/
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet publish src/Librago/Librago.csproj \
     --configuration Release \

@@ -42,6 +42,8 @@ pwsh src/Librago/bin/Debug/net11.0/playwright.ps1 install chromium
 dotnet run --project src/Librago
 ```
 
+Run the [React development server](web/README.md#development) alongside ASP.NET Core for frontend development.
+
 Edit the ignored `server/src/Librago/appsettings.Local.json` file with local account configuration before starting the application. Never commit this file or paste its contents into an issue.
 
 This file is intentionally excluded from build and container artifacts. Supply it as a read-only external configuration file when deploying the container.
@@ -67,7 +69,7 @@ For a local container deployment, fill in `server/src/Librago/appsettings.Local.
 docker compose up --build -d
 ```
 
-The web interface is exposed on port 8080. The container layout separates immutable application files (`/app`), read-only external configuration (`/config`), persistent SQLite data (`/data` in the mounted volume), and ephemeral state (`/tmp`).
+The React dashboard is exposed at `http://localhost:8080/`, with direct links to `/loans` and `/reservations`. The container layout separates immutable application files (`/app`), read-only external configuration (`/config`), persistent SQLite data (`/data` in the mounted volume), and ephemeral state (`/tmp`).
 
 The container starts Xvfb so that connectors requiring a visible Chromium session can run without a desktop environment.
 

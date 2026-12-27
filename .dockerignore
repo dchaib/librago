@@ -6,6 +6,9 @@
 **/bin
 **/obj
 **/TestResults
+web/node_modules
+web/dist
+web/.env*
 **/data/
 **/appsettings.Local.json
 **/*.db

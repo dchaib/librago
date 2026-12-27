@@ -12,8 +12,6 @@ public sealed record Reservation(
 {
     public DateOnly ReservedOn => Item.ReservedOn ?? FirstObservedOn;
     public DateOnly? AvailableOn => Item.AvailableOn ?? FirstAvailableOn;
-    public string PickupFilterKey => System.Text.Json.JsonSerializer.Serialize(
-        new[] { NetworkKey, Item.PickupLibraryId ?? Item.PickupLibrary });
 }
 
 public sealed record ReservationSnapshot(

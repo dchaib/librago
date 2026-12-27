@@ -45,9 +45,18 @@ public sealed class ReservationQuery(
             return CollectionSynchronization.Create(network.Id, state, state?.CoversAccounts(ids) ?? false,
                 known, ids.Count, now);
         }).ToArray();
-        return new(ReservationPresentation.Sort(reservations).Select(ToDto).ToArray(),
+        return new(SortReservations(reservations).Select(ToDto).ToArray(),
             networks, borrowers, pickupLibraries, synchronizations, networks.Length > 0, options.Value.TimeZone);
     }
+
+    private static IOrderedEnumerable<Reservation> SortReservations(IEnumerable<Reservation> reservations) =>
+        reservations.OrderBy(reservation => reservation.Item.Status)
+            .ThenBy(reservation => reservation.Item.PickupDeadline ?? DateOnly.MaxValue)
+            .ThenBy(reservation => reservation.ReservedOn)
+            .ThenBy(reservation => reservation.Item.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(reservation => reservation.Item.Borrower, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(reservation => reservation.AccountId, StringComparer.Ordinal)
+            .ThenBy(reservation => reservation.Item.ExternalId, StringComparer.Ordinal);
 
     private static ReadOption[] GetPickupLibraries(Reservation[] reservations, ReadNetworkOption[] networks)
     {

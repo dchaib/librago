@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using Librago.Configuration;
 using Librago.Connectors;
@@ -13,7 +12,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.AspNetCore.DataProtection;
 namespace Librago.Tests;
 
 public sealed class ReservationIntegrationTests : IAsyncLifetime
@@ -53,6 +51,7 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         Assert.DoesNotContain("source-identity", json);
         var data = (await response.Content.ReadFromJsonAsync<ReservationsResponse>(TestContext.Current.CancellationToken))!;
         Assert.Equal(["available", "soon-available", "suspended"], data.Reservations.Select(item => item.Status));
+        Assert.DoesNotContain(data.Reservations, reservation => reservation.Title == "Hidden");
         var available = data.Reservations[0];
         var suspended = data.Reservations[2];
         Assert.NotEqual(available.Id, suspended.Id);
@@ -62,10 +61,12 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         Assert.True(available.ReservedOnEstimated);
         Assert.True(available.AvailableOnEstimated);
         Assert.Equal(Observation, available.AvailableOn);
+        Assert.Equal(Observation.AddDays(2), available.PickupDeadline);
         Assert.Equal(1, available.QueuePosition);
         Assert.Equal("En transit", data.Reservations[1].StatusLabel);
         Assert.False(suspended.ReservedOnEstimated);
         Assert.Null(suspended.AvailableOn);
+        Assert.Equal(Observation, suspended.SuspensionStartsOn);
         Assert.Equal(Observation.AddDays(10), suspended.SuspensionEndsOn);
     }
 
@@ -220,41 +221,22 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         Assert.Equal(2, (await Database.GetLoansAsync(CancellationToken.None)).Count);
     }
     [Fact]
-    public async Task AllFourFiltersCombineAndOptionsRemainIndependent()
+    public async Task ReadApiSortsByStatusDeadlineAndSuppliedOrEstimatedDate()
     {
-        var client = Factory.CreateClient();
-        await SeedAsync("nantes-account", "Nantes", Item("1", "Nantes Alpha"));
-        await SeedAsync("nozay-account", "Nozay", Item("2", "Nozay Alpha"),
-            Item("3", "Nozay Beta", ReservationStatus.Suspended, "Lecteur Beta"));
-        await SeedAsync("removed-account", "Nozay", Item("4", "Removed reservation"));
-        var all = WebUtility.HtmlDecode(await client.GetStringAsync("/Reservations", TestContext.Current.CancellationToken));
-        Assert.Contains("Nantes Alpha", all);
-        Assert.Contains("Nozay Alpha", all);
-        Assert.DoesNotContain("Removed reservation", all);
-        Assert.Contains("Centre — Bibliothèque municipale de Nantes", all);
-        Assert.Contains("Centre — Réseau des bibliothèques de Nozay", all);
-        var libraryKey = (await Database.GetReservationsAsync(CancellationToken.None))
-            .First(r => r.NetworkKey == "nozay").PickupFilterKey;
-        var query = "/Reservations?SelectedNetwork=nozay&SelectedBorrower=Lecteur%20Alpha&SelectedStatus=Available&SelectedPickupLibrary=" + Uri.EscapeDataString(libraryKey);
-        var combined = WebUtility.HtmlDecode(await client.GetStringAsync(query, TestContext.Current.CancellationToken));
-        Assert.Contains("Nozay Alpha", combined);
-        Assert.DoesNotContain("Nantes Alpha", combined);
-        Assert.DoesNotContain("Nozay Beta", combined);
-        Assert.Contains("Lecteur Beta", combined);
-        Assert.Contains("Centre — Bibliothèque municipale de Nantes", combined);
-        Assert.Contains("href=\"#estimated-dates\"", combined);
-        Assert.Contains("id=\"estimated-dates\"", combined);
-        Assert.Contains("Date estimée", combined);
-        Assert.Contains("Retrait au plus tard le", combined);
-        foreach (var filter in new[] { "SelectedNetwork=nantes", "SelectedBorrower=Lecteur%20Beta",
-                     "SelectedStatus=Suspended", "SelectedPickupLibrary=" + Uri.EscapeDataString(libraryKey) })
-        {
-            var filtered = await client.GetStringAsync("/Reservations?" + filter, TestContext.Current.CancellationToken);
-            Assert.Contains(filter == "SelectedNetwork=nantes" ? "Nantes Alpha" : "Nozay Beta", filtered);
-            Assert.DoesNotContain(filter == "SelectedNetwork=nantes" ? "Nozay Beta" : "Nantes Alpha", filtered);
-        }
-        var loans = await client.GetStringAsync("/", TestContext.Current.CancellationToken);
-        Assert.DoesNotContain("selected=\"selected\"", loans);
+        await SeedAsync("nantes-account", "Nantes",
+            Item("1", "Unknown", ReservationStatus.Unknown),
+            Item("2", "Suspended", ReservationStatus.Suspended),
+            Item("3", "Unavailable", ReservationStatus.Unavailable),
+            Item("4", "Soon", ReservationStatus.SoonAvailable),
+            Item("5", "No deadline") with { PickupDeadline = null },
+            Item("6", "Later deadline") with { PickupDeadline = Observation.AddDays(3) },
+            Item("7", "Estimated"),
+            Item("8", "Supplied older") with { ReservedOn = Observation.AddDays(-1) },
+            Item("9", "Supplied newer") with { ReservedOn = Observation.AddDays(1) });
+
+        var data = await ReadReservations(Factory);
+        Assert.Equal(["Supplied older", "Estimated", "Supplied newer", "Later deadline", "No deadline", "Soon",
+            "Unavailable", "Suspended", "Unknown"], data.Reservations.Select(reservation => reservation.Title));
     }
 
     [Fact]
@@ -295,10 +277,6 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         var first = Assert.Single(await Database.GetLoansAsync(CancellationToken.None));
         Assert.Null(first.Item.BorrowedOn);
         Assert.Equal(Observation.AddDays(1), first.BorrowedOn);
-        var client = Factory.CreateClient();
-        var html = WebUtility.HtmlDecode(await client.GetStringAsync("/", TestContext.Current.CancellationToken));
-        Assert.Contains("Emprunté le", html);
-        Assert.Contains("href=\"#estimated-dates\"", html);
         var restarted = new LibragoDatabase(Factory.Services.GetRequiredService<IOptions<LibragoOptions>>(),
             Factory.Services.GetRequiredService<IWebHostEnvironment>());
         await restarted.InitializeAsync(CancellationToken.None);
@@ -309,8 +287,6 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
         await restarted.ReplaceAccountLoansAsync(account, network, [item with { BorrowedOn = Observation }],
             observedAt.AddDays(4), CancellationToken.None);
         Assert.Equal(Observation, Assert.Single(await restarted.GetLoansAsync(CancellationToken.None)).BorrowedOn);
-        html = await client.GetStringAsync("/", TestContext.Current.CancellationToken);
-        Assert.DoesNotContain("id=\"estimated-dates\"", html);
         await restarted.ReplaceAccountLoansAsync(account, network, [], observedAt.AddDays(5), CancellationToken.None);
         await restarted.ReplaceAccountLoansAsync(account, network, [item], observedAt.AddDays(6), CancellationToken.None);
         Assert.Equal(Observation.AddDays(7),
@@ -348,84 +324,42 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PartialNetworkAndEmptyStatesUseReservationFreshness()
+    public async Task PartialRefreshReportsLastCompleteSuccessAndKeepsCoveredReservations()
     {
-        var client = Factory.CreateClient();
-        var options = Options.Create(new LibragoOptions
-        {
-            TimeZone = "Europe/Paris",
-            Accounts = [
-            Account("nantes-account", "Nantes", "Lecteur Alpha"), Account("second-account", "Nantes", "Lecteur Beta") ]
-        });
-        var connector = new FakeConnector(Resolver.Resolve("Nantes").Network);
-        var clock = new Clock(DateTimeOffset.UtcNow);
-        var service = new AccountSynchronizationService(options, new LibraryConnectorResolver([connector]), Database, clock,
-            NullLogger<AccountSynchronizationService>.Instance);
+        await using var factory = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Librago:Accounts:1:AccountId"] = "second-account",
+                    ["Librago:Accounts:1:Network"] = "Nantes",
+                    ["Librago:Accounts:1:Borrower"] = "Lecteur Beta"
+                })));
+        var options = factory.Services.GetRequiredService<IOptions<LibragoOptions>>();
+        var database = factory.Services.GetRequiredService<LibragoDatabase>();
+        var descriptor = factory.Services.GetRequiredService<LibraryConnectorResolver>().Resolve("Nantes").Network;
+        var connector = new FakeConnector(descriptor);
+        var clock = new Clock(ObservedAt());
+        var service = new AccountSynchronizationService(options, new LibraryConnectorResolver([connector]), database,
+            clock, NullLogger<AccountSynchronizationService>.Instance);
         await service.SynchronizeAllAsync(CancellationToken.None);
         connector.FailedAccount = "second-account";
         connector.Title = "Updated";
         clock.Now = clock.Now.AddHours(1);
         await service.SynchronizeAllAsync(CancellationToken.None);
-        var state = Assert.Single(await Database.GetReservationNetworkStatesAsync(CancellationToken.None));
-        Assert.Equal(SynchronizationResult.Partial, state.Result);
-        Assert.Equal(clock.Now.AddHours(-1), state.LastCompleteSuccessAt);
-        Assert.Contains(await Database.GetReservationsAsync(CancellationToken.None), r => r.Item.Title == "Initial");
-        var never = WebUtility.HtmlDecode(await client.GetStringAsync("/Reservations", TestContext.Current.CancellationToken));
-        Assert.Contains("La dernière synchronisation est partielle.", never);
-        Assert.Contains("Les réservations précédentes des comptes en échec sont conservées.", never);
-        var filtered = WebUtility.HtmlDecode(await client.GetStringAsync("/Reservations?SelectedStatus=Suspended", TestContext.Current.CancellationToken));
-        Assert.Contains("Aucune réservation ne correspond à ces filtres", filtered);
-        foreach (var network in new[] { "Nantes", "Nozay" })
-        {
-            var accountId = network == "Nantes" ? "nantes-account" : "nozay-account";
-            await SeedAsync(accountId, network);
-            var descriptor = Resolver.Resolve(network).Network;
-            await Database.SetReservationNetworkStateAsync(descriptor.Key, descriptor.DisplayName,
-                DateTimeOffset.UtcNow, SynchronizationResult.Success, [accountId], CancellationToken.None);
-        }
-        var empty = WebUtility.HtmlDecode(await client.GetStringAsync("/Reservations", TestContext.Current.CancellationToken));
-        Assert.Contains("Aucune réservation en cours", empty);
-        Assert.DoesNotContain("ne sont pas encore disponibles", empty);
+
+        var data = await ReadReservations(factory);
+        var state = Assert.Single(data.Synchronizations);
+        Assert.Equal("partial", state.Result);
+        Assert.Equal("complete", state.Coverage);
+        Assert.True(state.HasCurrentAccountCoverage);
+        Assert.Equal(ObservedAt(), state.LastCompleteSuccessAt);
+        Assert.Equal(["Initial", "Updated"], data.Reservations.Select(reservation => reservation.Title));
     }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-
-    [Fact]
-    public async Task MobilePageFitsViewportAndShowsPickupAndSuspensionDetails()
-    {
-        var client = Factory.CreateClient();
-        await SeedAsync("nantes-account", "Nantes", Item("1", "Document disponible") with
-        {
-            PickupDeadline = DateOnly.FromDateTime(DateTime.Today),
-            StatusLabel = "Disponible"
-        },
-            Item("2", "Document suspendu", ReservationStatus.Suspended) with
-            {
-                SuspensionStartsOn = Observation,
-                SuspensionEndsOn = Observation.AddDays(10),
-                PickupDeadline = null
-            });
-        var html = await client.GetStringAsync("/Reservations", TestContext.Current.CancellationToken);
-        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
-        var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 375, Height = 812 } });
-        await page.SetContentAsync(html);
-        var environment = Factory.Services.GetRequiredService<IWebHostEnvironment>();
-        await page.AddStyleTagAsync(new()
-        {
-            Content = await File.ReadAllTextAsync(
-            Path.Combine(environment.ContentRootPath, "wwwroot", "css", "site.css"), TestContext.Current.CancellationToken)
-        });
-        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth"));
-        Assert.Equal(4, await page.Locator("select").CountAsync());
-        Assert.Contains("Retrait au plus tard le", await page.InnerTextAsync("body"));
-        Assert.Contains("Fin de suspension le", await page.TextContentAsync("body"));
-        await page.SetViewportSizeAsync(1280, 900);
-        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth"));
     }
 
     [Fact]
@@ -646,7 +580,6 @@ public sealed class ReservationIntegrationTests : IAsyncLifetime
             });
             builder.ConfigureServices(services =>
             {
-                services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 var worker = services.Single(descriptor =>
                     descriptor.ServiceType == typeof(IHostedService) &&
                     descriptor.ImplementationType == typeof(SynchronizationWorker));

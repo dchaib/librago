@@ -229,10 +229,12 @@ public sealed class LoansApiTests : IAsyncLifetime
         Assert.False(data.HasConfiguredAccounts);
     }
 
-    [Fact]
-    public async Task ReadErrorsReturnSanitizedProblemDetails()
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task ReadErrorsReturnSanitizedProblemDetails(string environment)
     {
-        var factory = Factory();
+        var factory = Factory(environment);
         _ = factory.Services;
         await using (var connection = new SqliteConnection($"Data Source={Path.Combine(_directory, "test.db")};Pooling=False"))
         {

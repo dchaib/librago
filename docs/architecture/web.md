@@ -39,19 +39,19 @@ The root product build assembles both toolchains. Frontend dependencies use lock
 
 A reverse proxy terminates public HTTPS, protects the interface and API with Forward Auth, and forwards requests to Librago while preserving the public origin. Compiled assets and the API share that origin, without a production cross-origin SPA/API requirement or corresponding CORS configuration. Application-managed authentication is deferred; see the [access model](authentication.md).
 
-Only GET/HEAD requests for client document routes receive the SPA document. Routing reserves:
+React Router defines the UI routes. ASP.NET Core serves `index.html` for unmatched GET and HEAD requests outside the reserved paths when the URL does not look like a file. Routing reserves:
 
-- `/api/*` for the HTTP API;
-- `/health` and other backend endpoints for the server;
-- static-asset paths, whose missing files return `404`.
+- `/api` and its descendants for the HTTP API;
+- `/health` and its descendants for health checks;
+- `/assets`, `/brand`, and file paths for static assets. Missing files return `404`.
 
-Unsafe methods never receive SPA HTML. Unknown backend routes return backend errors rather than falling through to `index.html`.
+Unknown API paths return `404` with Problem Details. On an unknown UI URL, the server returns the SPA document with `200` and React displays the not-found page.
 
 Hashed `/assets` files use immutable caching and the SPA document is revalidatable. Private API responses follow the [security policy](security.md#browser-security-baseline). Public static documents and bundles contain no application data.
 
 ## Development and publishing
 
-.NET and frontend builds are independently runnable. Complete publishing installs/builds the frontend, restores locked .NET dependencies, and includes the assets in the application output. Browser checks require the matching Playwright Chromium installation.
+.NET and frontend builds are independently runnable. The Docker build installs and builds the frontend, restores locked .NET dependencies, and includes the assets in the application output. A standalone `dotnet publish` produces the backend artifact without requiring Node.js. Browser checks require the matching Playwright Chromium installation.
 
 Vite runs on loopback over HTTP and proxies `/api` requests to the loopback ASP.NET Core development server. No OIDC provider, simulated identity or local TLS certificate is required. Production HTTPS and Forward Auth are supplied by the deployment proxy; Vite/HMR allowances remain confined to development.
 

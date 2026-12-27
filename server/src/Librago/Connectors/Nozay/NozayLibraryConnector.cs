@@ -15,7 +15,7 @@ public sealed partial class NozayLibraryConnector(
     public LibraryNetworkDescriptor Network { get; } = new(
         "Nozay",
         "nozay",
-        "Réseau des bibliothèques de Nozay");
+        "Nozay");
 
     public async Task<AccountSnapshot> GetAccountSnapshotAsync(
         LibraryAccountOptions account,

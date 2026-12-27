@@ -63,7 +63,7 @@ test("configured calendar dates across midnight and DST, independent of host zon
 
 const today = "2026-10-14"
 const loans = createMockLoans(today)
-test("mock data covers every severity, and sorting does not mutate the input", () => {
+test("mock data covers every severity, and filtering preserves the supplied order", () => {
   assert.equal(loans.length, 24)
   assert.equal(
     new Set(
@@ -73,14 +73,13 @@ test("mock data covers every severity, and sorting does not mutate the input", (
   )
   const reversed = [...loans].reverse()
   const original = [...reversed]
-  const sorted = selectLoans(reversed, emptyFilters, today)
+  const selected = selectLoans(reversed, emptyFilters, today)
   assert.deepEqual(reversed, original)
-  assert.ok(
-    sorted.every(
-      (loan, index) => index === 0 || sorted[index - 1].dueDate <= loan.dueDate
-    )
+  assert.deepEqual(selected, original)
+  assert.deepEqual(
+    selectLoans(reversed, { ...emptyFilters, network: "rivages" }, today),
+    reversed.filter((loan) => loan.networkId === "rivages")
   )
-  assert.equal(sorted[0].dueDate, addDays(today, -7))
 })
 
 test("dimensions combine with AND; exact severities combine with OR", () => {

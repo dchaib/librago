@@ -12,7 +12,7 @@ public sealed partial class NantesLibraryConnector(ILogger<NantesLibraryConnecto
     public LibraryNetworkDescriptor Network { get; } = new(
         "Nantes",
         "nantes",
-        "Bibliothèque municipale de Nantes");
+        "Nantes");
 
     public async Task<AccountSnapshot> GetAccountSnapshotAsync(
         LibraryAccountOptions account, CancellationToken cancellationToken)

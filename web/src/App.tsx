@@ -22,10 +22,42 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppShell />}>
-          <Route index element={<DashboardPage />} />
-          <Route path="loans" element={<LoansPage />} />
-          <Route path="reservations" element={<ReservationsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
+          <Route
+            index
+            element={
+              <>
+                <title>Accueil — Librago</title>
+                <DashboardPage />
+              </>
+            }
+          />
+          <Route
+            path="loans"
+            element={
+              <>
+                <title>Prêts — Librago</title>
+                <LoansPage />
+              </>
+            }
+          />
+          <Route
+            path="reservations"
+            element={
+              <>
+                <title>Réservations — Librago</title>
+                <ReservationsPage />
+              </>
+            }
+          />
+          <Route
+            path="*"
+            element={
+              <>
+                <title>Page introuvable — Librago</title>
+                <NotFoundPage />
+              </>
+            }
+          />
         </Route>
       </Routes>
     </BrowserRouter>

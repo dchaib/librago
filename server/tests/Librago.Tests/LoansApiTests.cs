@@ -25,6 +25,34 @@ public sealed class LoansApiTests : IAsyncLifetime
     private readonly ReadOnlyConnector _connector = new(new("Nantes", "nantes", "Synthetic network"));
 
     [Fact]
+    public async Task LoansAreOrderedByDueDateTitleAndBorrowerRegardlessOfBorrowingDate()
+    {
+        var factory = Factory(accountCount: 1);
+        var database = factory.Services.GetRequiredService<LibragoDatabase>();
+        var due = new DateOnly(2026, 10, 25);
+        var early = new DateOnly(2026, 10, 18);
+        LoanSnapshot Item(string id, string title, string borrower, DateOnly? borrowed, DateOnly deadline) =>
+            new(id, borrower, title, null, null, null, null, borrowed, deadline);
+        await database.ReplaceAccountLoansAsync(Account("a"), new("nantes", "nantes", "Network"),
+        [
+            Item("later-due", "A", "Reader", early, due.AddDays(1)),
+            Item("estimated", "A", "Reader", null, due),
+            Item("z-title", "Z", "Reader", early, due),
+            Item("b-reader", "Same", "Zoé", early, due),
+            Item("a-reader", "same", "Alice", early, due),
+            Item("earlier-due", "Z", "Reader", early, due.AddDays(-1))
+        ], SuccessAt, TestContext.Current.CancellationToken);
+
+        var response = await Read(factory);
+        var borrowers = response.Borrowers.ToDictionary(b => b.Id, b => b.Name);
+        Assert.Equal(
+            ["Z:Reader", "A:Reader", "same:Alice", "Same:Zoé", "Z:Reader", "A:Reader"],
+            response.Loans.Select(l => $"{l.Title}:{borrowers[l.BorrowerId]}"));
+        Assert.Equal([due.AddDays(-1), due, due, due, due, due.AddDays(1)],
+            response.Loans.Select(l => l.DueDate));
+    }
+
+    [Fact]
     public async Task ContractUsesPrivateStableIdentitiesAndConfiguredAccountNetworkPairs()
     {
         var factory = Factory();

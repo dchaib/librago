@@ -39,10 +39,16 @@ public sealed class LoanQuery(
             return CollectionSynchronization.Create(network.Id, state, state?.CoversAccounts(ids) ?? false,
                 known, ids.Length, timeProvider.GetUtcNow());
         }).ToArray();
-        return new(loans.Select(l => new LoanDto(
+        return new(loans.OrderBy(l => l.Item.DueOn)
+            .ThenBy(l => l.Item.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(l => l.Item.Borrower, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(l => l.AccountId, StringComparer.Ordinal)
+            .ThenBy(l => l.NetworkKey, StringComparer.Ordinal)
+            .ThenBy(l => l.Item.ExternalId, StringComparer.Ordinal)
+            .Select(l => new LoanDto(
             ReadIdentity.Stable(l.NetworkKey, l.AccountId.ToUpperInvariant(), l.Item.ExternalId),
             l.Item.Title, l.Item.Author, l.NetworkKey, ReadIdentity.Borrower(l.Item.Borrower), l.Item.DueOn))
-            .OrderBy(l => l.DueDate).ThenBy(l => l.Id, StringComparer.Ordinal).ToArray(),
+            .ToArray(),
             networks, borrowers, statuses, accounts.Length > 0, options.Value.TimeZone);
     }
 }

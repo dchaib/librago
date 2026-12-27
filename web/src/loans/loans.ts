@@ -73,8 +73,7 @@ export function selectLoans(
   filters: Filters,
   today: string
 ): Loan[] {
-  return loans
-    .filter(
+  return loans.filter(
       (loan) =>
         (!filters.network || loan.networkId === filters.network) &&
         (!filters.borrower || loan.borrowerId === filters.borrower) &&
@@ -82,9 +81,6 @@ export function selectLoans(
           filters.severities.includes(
             severityFor(remainingDays(loan.dueDate, today))
           ))
-    )
-    .sort(
-      (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id.localeCompare(b.id)
     )
 }
 export function parseFilters(

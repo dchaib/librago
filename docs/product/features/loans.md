@@ -64,7 +64,7 @@ Available fields, account scope, and connector constraints are described separat
 
 ## Default sort
 
-Loans are sorted by due date ascending, including in filtered results.
+Loans are sorted by due date ascending, then title and borrower. Title and borrower use a stable, case-insensitive order. The same sort applies to filtered results.
 
 ## Responsive presentation
 
@@ -229,7 +229,7 @@ The loans list is functionally complete when:
 - each loan identifies at least the item, library network, borrower, and due date;
 - optional covers and authors follow the information hierarchy, with a fallback for missing or failed covers and no exclusion of otherwise valid loans;
 - compact relative deadlines, accompanying icons, and absolute due dates are displayed;
-- loans are sorted by due date ascending, including in filtered results;
+- loans are sorted by due date, title, and borrower, including in filtered results;
 - network, borrower, and deadline severity filters work alone and in combination;
 - exact severity filters and combinations use the shared calendar-day rules;
 - multiple selected deadline levels return their union, while exact `Close` and exact `Very Close` exclude `Overdue`; no selected level means no deadline restriction;
